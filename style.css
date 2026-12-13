@@ -212,3 +212,28 @@ html.vk-open .support-card{margin-bottom:0}
 }
 
 @media (max-width:900px){html.vk-open .figure-wrap{aspect-ratio:auto;width:100%}}
+
+/* スマホ幅（700px以下。600〜700px でも横並びでは表が切れるため）：左右の余白を少しつめ、表は枠の幅に収める。
+   4択（has-choices）は 16:9 の固定をやめ、表・図を上、4択を下に縦に並べて、グラフを読める大きさにする */
+@media (max-width:700px){
+  .screen{padding-left:10px;padding-right:10px}
+  .question-card{padding:12px 10px}
+  .fig-parts{flex-wrap:wrap}
+  .fig-part.table-part{max-width:100%}
+  .vtable,.fig-parts.n1 .vtable{font-size:.95rem}
+  .vtable th,.vtable td,.fig-parts.n1 .vtable th,.fig-parts.n1 .vtable td{padding:5px 7px;min-width:0}
+  .vtable th{white-space:nowrap}
+  /* 図が2つ（並べ方の図＋表など）のときも、横に並べると小さくなりすぎるので縦に並べる */
+  .figure-wrap:has(.fig-parts.n2){aspect-ratio:auto;height:auto}
+  .fig-parts.n2{flex-direction:column;height:auto}
+  .fig-parts.n2 .fig-part{width:100%;flex:none;height:auto}
+  .fig-parts.n2 .fig-part svg{height:auto;max-height:260px}
+  .figure-wrap.has-choices{aspect-ratio:auto;height:auto;flex-direction:column;overflow:visible;gap:6px}
+  .has-choices .fig-parts:has(+.choices),.has-choices .fig-parts:has(.table-part):has(+.choices){flex:none;width:100%;max-width:100%;height:auto}
+  .has-choices .fig-part{height:auto}
+  .has-choices .fig-part svg{height:auto;max-height:240px}
+  .has-choices .vtable,.has-choices .fig-parts.n1 .vtable{font-size:.9rem}
+  .has-choices .vtable th,.has-choices .vtable td,.has-choices .fig-parts.n1 .vtable th,.has-choices .fig-parts.n1 .vtable td{padding:4px 6px;min-width:0}
+  .choices{height:auto;grid-template-rows:none;padding:0 6px 6px;max-width:520px;margin:0 auto}
+  .choice{aspect-ratio:8/7;height:auto}
+}
