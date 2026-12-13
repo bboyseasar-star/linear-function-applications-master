@@ -92,14 +92,20 @@
   function mathify(t) {
     return String(t || '').replace(/[a-z0-9=+\-＞]+/g, tok => (/[xyab]/.test(tok) && /^[xyab0-9=+\-＞]+$/.test(tok) ? M(tok.replace(/＞/g, '>')) : tok));
   }
+  // 4択のグラフに示す数：折れ線の始まり・折れ曲がる点・終わりの x・y だけ（方眼は描かないので、数えて読むことはない）
+  function keyMarks(pts) {
+    return pts.filter(q => q[0] !== 0 || q[1] !== 0).map(q => ({ x: q[0], y: q[1], showX: q[0] !== 0, showY: q[1] !== 0 })); // 値は丸めない（割り切れない値は図で分数にする）
+  }
   // 4択のグラフ。options[0] が正答。perm で並べかえる
   function choiceAnswer(options, permIdx, frame) {
     const order = perm4(permIdx), labels = ['ア', 'イ', 'ウ', 'エ'];
+    // どれかの選択肢の x 軸に分数を書くときは、4つとも同じだけ下をあける（4つの図の大きさをそろえる）
+    const fracRoom = options.some(o => o.pts.some(p => p[0] !== 0 && p[1] >= 0 && R.numView(p[0], 17).frac));
     let xMax = 0, yMax = 0, yMin = 0;
     options.forEach(o => o.pts.forEach(p => { xMax = Math.max(xMax, p[0]); yMax = Math.max(yMax, p[1]); yMin = Math.min(yMin, p[1]); }));
     const shown = order.map((k, i) => ({
       label: labels[i], code: options[k].code, message: options[k].message || '', correct: k === 0,
-      graph: { kind: 'graph', xUnit: frame.xUnit, yUnit: frame.yUnit, xMax, yMax, yMin, series: [{ pts: options[k].pts }],
+      graph: { kind: 'graph', xUnit: frame.xUnit, yUnit: frame.yUnit, xMax, yMax, yMin, series: [{ pts: options[k].pts }], marks: keyMarks(options[k].pts), fracRoom,
         title: `選択肢${labels[i]}のグラフ`, desc: `選択肢${labels[i]}：折れ線が ${options[k].pts.map(p => `(${+p[0].toFixed(2)}, ${+p[1].toFixed(2)})`).join('→')} を通る。` }
     }));
     const correct = shown.find(s => s.correct).label;
@@ -359,15 +365,16 @@
     build(p, step) {
       const xStar = p.v2 * p.t0 / (p.v2 - p.v1), bB = -p.v2 * p.t0;
       const xMaxA = 20;
+      // 読み取りの点は①（速さを読む問い）だけに示す。②〜⑤では使わない（Aさんの式は文で与える）ので、答えと同じ数が図に出ないよう示さない
       const graph = { kind: 'graph', xUnit: '分', yUnit: 'm', xMax: xMaxA, yMax: p.v1 * xMaxA, xStep: 2,
-        series: [{ pts: [[0, 0], [xMaxA, p.v1 * xMaxA]], label: 'Aさん' }], marks: [{ x: p.xr, y: p.v1 * p.xr, showX: false, showY: true }],
-        title: 'Aさんの時間と道のりのグラフ', desc: `原点Oから右上へのびる直線。点(${p.xr}, ${p.v1 * p.xr})を通る。` };
+        series: [{ pts: [[0, 0], [xMaxA, p.v1 * xMaxA]], label: 'Aさん' }], marks: [{ x: p.xr, y: p.v1 * p.xr, showX: true, showY: true, strong: true, hide: step !== 1 }],
+        title: 'Aさんの時間と道のりのグラフ', desc: step === 1 ? `原点Oから右上へのびる直線。点(${p.xr}, ${p.v1 * p.xr})を通る。` : '原点Oから右上へのびる直線。' };
       const ctx = `Aさんは家を出発し、一定の速さで歩いて図書館へ向かった。下のグラフは、Aさんが家を出発してから ${X} 分後の家からの道のりを ${Y} m として、${X} と ${Y} の関係を表したものである。Aさんが出発してから ${p.t0} 分後に、Bさんが家を出発し、自転車で分速 ${p.v2} m で同じ道を追いかけた。`;
       const diagram = { parts: [graph] };
       const fA = eqM(p.v1, 0), fB = eqM(p.v2, bB);
       if (step === 1) return {
         ctx, diagram, ask: 'Aさんの歩く速さは分速何 m ですか。', answer: num(p.v1, 'm', { pre: '分速' }),
-        hints: ['グラフの直線が通る、目もりの読みやすい点を見つけよう。', `${p.xr} 分で何 m 進んでいるかを読み、1分あたりに直そう。`],
+        hints: ['グラフの直線が通る点のうち、x と y の値が書いてある点を見つけよう。', `${p.xr} 分で何 m 進んでいるかを読み、1分あたりに直そう。`],
         solution: `グラフは点 (${p.xr}, ${p.v1 * p.xr}) を通る。${M(`${p.v1 * p.xr}\\div${p.xr}=${p.v1}`)}。答え 分速 ${p.v1} m`,
         point: '速さはグラフの傾き（1分あたりに進む道のり）。',
         matchers: [mN('LINAPP-RATE', p.v1 * p.xr, `それは ${p.xr} 分間に進んだ道のりだよ。1分あたりに直そう。`)]

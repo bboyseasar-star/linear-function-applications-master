@@ -39,8 +39,44 @@
     return { xMin: 0, xMax, yMin, yMax, xStep, yStep };
   }
 
+  /* ---------- 軸の上の数を、重ならないように少しずらす（1次元） ----------
+   * items: { o:正しい位置, c:置く位置（はじめは o）, h:半分の大きさ, fixed? }。o の順は変えない。 */
+  const LABEL_GAP = 4;
+  function spreadLabels(items, gap, lo, hi) {
+    const xs = items.slice().sort((a, b) => a.o - b.o);
+    for (let it = 0; it < 80; it++) {
+      let moved = false;
+      for (let i = 0; i + 1 < xs.length; i++) {
+        const a = xs[i], b = xs[i + 1], need = a.h + b.h + gap - (b.c - a.c);
+        if (need <= 0.01 || (a.fixed && b.fixed)) continue;
+        moved = true;
+        if (a.fixed) b.c += need; else if (b.fixed) a.c -= need; else { a.c -= need / 2; b.c += need / 2; }
+      }
+      xs.forEach(t => { if (!t.fixed) t.c = Math.max(lo + t.h, Math.min(hi - t.h, t.c)); });
+      if (!moved) break;
+    }
+    return items;
+  }
+
+  /* ---------- 軸の上に書く数の形 ----------
+   * 整数・小数第1位までの数はそのまま。それ以外（割り切れない値）は、丸めずに分数 n/d（分母 24 まで）で示す。
+   * 返す w は画面上の幅の見積もり（重なりの判定用）。y 軸は整数だけ（分数は x 軸だけで使う）。 */
+  // 分数の下はし（x 軸からの距離）：分子の基線 5+0.85ff、横線 +0.28ff+1、分母の基線 +0.98ff+1、分母の下がり 0.25ff
+  const FRAC_DROP = ff => 7 + 2.36 * ff;
+  function numView(v, fs) {
+    const r = Math.round(v);
+    if (Math.abs(v - r) < 1e-9) return { s: String(r), w: textWidth(String(r), fs) };
+    if (Math.abs(v * 10 - Math.round(v * 10)) < 1e-9) { const t = String(Math.round(v * 10) / 10); return { s: t, w: textWidth(t, fs) }; }
+    for (let d = 2; d <= 24; d++) {
+      const n = Math.round(v * d);
+      if (Math.abs(v * d - n) < 1e-6) { const ff = fs; return { frac: true, n, d, fs: ff, s: `${n}/${d}`, w: Math.max(textWidth(n, ff), textWidth(d, ff)) + 4 }; }
+    }
+    const t = String(Math.round(v * 100) / 100);
+    return { s: t, w: textWidth(t, fs) };
+  }
+
   /* ---------- グラフ（座標平面） ----------
-   * model: { kind:'graph', xLabel, yLabel, xUnit, yUnit, xMax, yMax, yMin?, series:[{pts:[[x,y],...], label?, style?}], marks:[{x,y,showX,showY}], title, desc }
+   * model: { kind:'graph', xLabel, yLabel, xUnit, yUnit, xMax, yMax, yMin?, series:[{pts:[[x,y],...], label?, style?}], marks:[{x,y,showX,showY,strong?,hide?}]（示す値だけ。方眼・数のない目もりは描かない）, title, desc }
    * opts: { compact, idBase } */
   function graphSvg(model, opts) {
     opts = opts || {};
@@ -54,43 +90,78 @@
     // 軸の名前はグラフの外（x は目もりの数の下の段、y は上端の外）に置くので、下と上をあける
     // x の軸の名前の基線：目もりの数の下はし（基線 fs+4 ＋ 下がり 0.25fs）から XLB_GAP あけ、名前の上がり（0.95(fs+1)）ぶん下げる
     const XLB_GAP = compact ? 14 : 8; // 画面で 6px 以上あくように（4択の小さいグラフは 0.5 倍ほどに縮んで表示されることがあるので広め）
-    const xlbOff = fs + 4 + 0.25 * fs + XLB_GAP + 0.95 * (fs + 1);
+    // x 軸の下に分数（たて2段）を書く図は、その高さぶん軸の名前を下げる。4択では4つの図で同じにする（model.fracRoom）ので、目もりの大きさはそろう
+    const fracRoom = !!model.fracRoom || (model.marks || []).some(m => !m.hide && m.showX && m.y >= 0 && numView(m.x, fs).frac);
+    const xlbOff = (fracRoom ? FRAC_DROP(fs) : fs + 4 + 0.25 * fs) + XLB_GAP + 0.95 * (fs + 1);
     const box = { W, H, left: leftPad, right: compact ? 18 : 54, top: compact ? 26 : 28, bottom: Math.ceil(xlbOff + 0.3 * (fs + 1) + 2) };
     const F = makeFrame(spec, box);
     const id = esc(opts.idBase || 'g');
     const parts = [];
-    // 方眼
-    for (let x = spec.xStep; x <= spec.xMax + 1e-9; x += spec.xStep) parts.push(`<line class="grid" x1="${F.X(x)}" y1="${F.Y(spec.yMin)}" x2="${F.X(x)}" y2="${F.Y(spec.yMax)}"/>`);
-    for (let y = spec.yMin; y <= spec.yMax + 1e-9; y += spec.yStep) if (y !== 0) parts.push(`<line class="grid" x1="${F.X(0)}" y1="${F.Y(y)}" x2="${F.X(spec.xMax)}" y2="${F.Y(y)}"/>`);
+    // 方眼の線・数のない目もりは描かない（数えて答えが出ないように。2026-12-13 よしはるさんの指摘）
     // 軸（矢印つき）
     const ax = F.X(spec.xMax) + (compact ? 12 : 22), ay = F.Y(spec.yMax) - (compact ? 12 : 16);
     parts.push(`<line class="axis" x1="${F.X(0)}" y1="${F.Y(0)}" x2="${ax}" y2="${F.Y(0)}"/><path class="arrow" d="M${ax} ${F.Y(0)} l-8 -4 v8 z"/>`);
     parts.push(`<line class="axis" x1="${F.X(0)}" y1="${F.Y(spec.yMin)}" x2="${F.X(0)}" y2="${ay}"/><path class="arrow" d="M${F.X(0)} ${ay} l-4 8 h8 z"/>`);
-    // 目盛の数（x は数が多いときは1つおき）
-    const xTicks = Math.round(spec.xMax / spec.xStep);
-    const xEvery = xTicks > (compact ? 6 : 12) ? 2 : 1;
-    for (let k = 1; k <= xTicks; k++) {
-      const x = k * spec.xStep;
-      parts.push(`<line class="tick" x1="${F.X(x)}" y1="${F.Y(0) - 3}" x2="${F.X(x)}" y2="${F.Y(0) + 3}"/>`);
-      if (k % xEvery === 0 && !(model.marks || []).some(m => m.showX && Math.abs(F.X(m.x) - F.X(x)) < fs * 1.6)) parts.push(`<text class="tl" x="${F.X(x)}" y="${F.Y(0) + fs + 4}" text-anchor="middle" font-size="${fs}">${x}</text>`);
-    }
-    // 読み取りの点の数（太字の札）と重なる目もりの数は書かない
-    const markYs = (model.marks || []).filter(m => m.showY).map(m => F.Y(m.y));
-    for (let y = spec.yMin; y <= spec.yMax + 1e-9; y += spec.yStep) {
-      if (y === 0) continue;
-      parts.push(`<line class="tick" x1="${F.X(0) - 3}" y1="${F.Y(y)}" x2="${F.X(0) + 3}" y2="${F.Y(y)}"/>`);
-      if (markYs.some(my => Math.abs(my - F.Y(y)) < fs * 1.1)) continue;
-      parts.push(`<text class="tl" x="${F.X(0) - 6}" y="${F.Y(y) + fs * 0.35}" text-anchor="end" font-size="${fs}">${y}</text>`);
-    }
     // 原点 O・軸の名前
-    parts.push(`<text class="lb" x="${F.X(0) - 6}" y="${F.Y(0) + fs + 4}" text-anchor="end" font-size="${fs + 1}" font-style="italic">O</text>`);
     parts.push(`<text class="lb axislb xlb" x="${Math.min(ax, W - 2)}" y="${f1(Math.max(F.Y(0), F.Y(spec.yMin)) + xlbOff)}" text-anchor="end" font-size="${fs + 1}"><tspan font-style="italic">x</tspan>${model.xUnit ? `（${esc(model.xUnit)}）` : ''}</text>`);
     parts.push(`<text class="lb axislb ylb" x="${F.X(0) + 8}" y="${F.Y(spec.yMax) - 6}" font-size="${fs + 1}"><tspan font-style="italic">y</tspan>${model.yUnit ? `（${esc(model.yUnit)}）` : ''}</text>`);
-    // 読み取りの点（点線で軸へ）
-    (model.marks || []).forEach(m => {
-      parts.push(`<path class="guide" d="M${F.X(m.x)} ${F.Y(0)} V${F.Y(m.y)} H${F.X(0)}"/><circle class="dot" cx="${F.X(m.x)}" cy="${F.Y(m.y)}" r="${compact ? 3 : 4}"/>`);
-      if (m.showX) parts.push(`<text class="tl strong" x="${F.X(m.x)}" y="${F.Y(0) + fs + 4}" text-anchor="middle" font-size="${fs}">${m.x}</text>`);
-      if (m.showY) parts.push(`<text class="tl strong" x="${F.X(0) - 6}" y="${F.Y(m.y) + fs * 0.35}" text-anchor="end" font-size="${fs}">${m.y}</text>`);
+    // 示す点（与えた値・読み取る値）：点線で軸へ。数は軸の上に、目もりはその数の所だけ
+    const marks = (model.marks || []).filter(m => !m.hide);
+    marks.forEach(m => {
+      if (m.x !== 0 && m.y !== 0) parts.push(`<path class="guide" d="M${F.X(m.x)} ${F.Y(0)} V${F.Y(m.y)} H${F.X(0)}"/>`);
+    });
+    marks.forEach(m => { if (m.x !== 0 || m.y !== 0) parts.push(`<circle class="dot" cx="${F.X(m.x)}" cy="${F.Y(m.y)}" r="${compact ? 3 : 4}"/>`); });
+    const xItems = [], yItems = [];
+    const same = (a, b) => Math.abs(a - b) < 1e-9;
+    marks.forEach(m => {
+      const cls = m.strong ? 'tl strong' : 'tl';
+      if (m.showX && m.x !== 0 && !xItems.some(t => same(t.v, m.x))) { const nv = numView(m.x, fs); xItems.push({ v: m.x, nv, o: F.X(m.x), c: F.X(m.x), h: nv.w / 2, cls, up: m.y < 0 }); }
+      if (m.showY && m.y !== 0 && !yItems.some(t => same(t.v, m.y))) yItems.push({ v: m.y, o: F.Y(m.y), c: F.Y(m.y), h: fs * 0.55, cls });
+    });
+    // 原点 O：ふつうは左下。y が負の図では、左下・左上・右下のうち、数のずれがいちばん小さく、線と重ならない所へ
+    const oFs = fs + 1, oW = textWidth('O', oFs), X0 = F.X(0), Y0 = F.Y(0);
+    const oBox = pos => {
+      const base = pos === 'UL' ? Y0 - 5 : Y0 + fs + 4, x0 = pos === 'LR' ? X0 + 5 : X0 - 6 - oW;
+      return { pos, base, x0, x1: x0 + oW, y0: base - 0.85 * oFs, y1: base + 0.2 * oFs };
+    };
+    const boxHit = (a, b) => !(a.x1 <= b.x0 || b.x1 <= a.x0 || a.y1 <= b.y0 || b.y1 <= a.y0);
+    const segHit = (b, p, q) => { for (let k = 0; k <= 30; k++) { const x = p[0] + (q[0] - p[0]) * k / 30, y = p[1] + (q[1] - p[1]) * k / 30; if (x > b.x0 - 2 && x < b.x1 + 2 && y > b.y0 - 2 && y < b.y1 + 2) return true; } return false; };
+    const yBoxHit = b => yItems.some(t => boxHit(b, { x0: X0 - 6 - t.h * 4, x1: X0 - 6, y0: t.o - fs * 0.55 - LABEL_GAP, y1: t.o + fs * 0.55 + LABEL_GAP }));
+    const hardHit = b => xItems.some(t => !t.up && boxHit(b, { x0: t.o - t.h - LABEL_GAP, x1: t.o + t.h + LABEL_GAP, y0: Y0 + 4, y1: Y0 + fs + 8 }))
+      || (model.series || []).some(sr => sr.pts.some((p, i) => i > 0 && segHit(b, [F.X(sr.pts[i - 1][0]), F.Y(sr.pts[i - 1][1])], [F.X(p[0]), F.Y(p[1])])));
+    const guideHit = b => marks.some(m => m.x !== 0 && m.y !== 0 && (segHit(b, [F.X(m.x), Y0], [F.X(m.x), F.Y(m.y)]) || segHit(b, [F.X(m.x), F.Y(m.y)], [X0, F.Y(m.y)])));
+    // 置き場所ごとの「まずさ」：左の2か所は、O をよけるために y の数がずれる量。右下は、点線にかかるなら 14（右下の O は白いふちで点線を消して書く）
+    const ySpreadFor = b => spreadLabels(yItems.map(t => ({ o: t.o, c: t.o, h: t.h })).concat([{ o: (b.y0 + b.y1) / 2, c: (b.y0 + b.y1) / 2, h: (b.y1 - b.y0) / 2, fixed: true }]), LABEL_GAP, fs * 0.2, H - 2);
+    const oCost = b => {
+      if (hardHit(b)) return Infinity;
+      if (b.pos === 'LR') return guideHit(b) ? 14 : 0;
+      if (guideHit(b)) return Infinity;
+      if (!yBoxHit(b)) return 0;
+      return Math.max(0, ...ySpreadFor(b).filter(t => !t.fixed).map(t => Math.abs(t.c - t.o)));
+    };
+    const O = F.yMin < 0 ? ['LL', 'UL', 'LR'].map(oBox).reduce((best, b) => (oCost(b) < oCost(best) - 0.5 ? b : best)) : oBox('LL');
+    parts.push(`<text class="lb" x="${f1(O.pos === 'LR' ? O.x0 : O.x1)}" y="${f1(O.base)}" text-anchor="${O.pos === 'LR' ? 'start' : 'end'}" font-size="${oFs}" font-style="italic"${O.pos === 'LR' ? ' stroke="#fff" stroke-width="4" paint-order="stroke"' : ''}>O</text>`);
+    // 数どうしが近いときは、数だけを少しずらす（目もりは正しい位置のまま）。O とも重ねない
+    const oC = (O.y0 + O.y1) / 2;
+    spreadLabels(yItems.concat(O.pos !== 'LR' ? [{ o: oC, c: oC, h: (O.y1 - O.y0) / 2, fixed: true }] : []), LABEL_GAP, fs * 0.2, H - 2);
+    // 点が x 軸より下にあるときは、その x の数を軸の上に書く（下には線と点線があるため）
+    const upItems = xItems.filter(t => t.up), downItems = xItems.filter(t => !t.up);
+    spreadLabels(upItems, LABEL_GAP, F.X(0) + 2, W - 2);
+    spreadLabels(downItems, LABEL_GAP, F.X(0) - 2, W - 2);
+    xItems.forEach(t => {
+      parts.push(`<line class="tick" x1="${t.o}" y1="${F.Y(0) - 4}" x2="${t.o}" y2="${F.Y(0) + 4}"/>`);
+      // （x 軸より下の点の x が分数になる問題は今はない。出たときは n/d の1行で書く）
+      if (t.up) { parts.push(`<text class="${t.cls}" x="${f1(t.c)}" y="${F.Y(0) - 7}" text-anchor="middle" font-size="${fs}">${t.nv.s}</text>`); return; }
+      const cx = f1(t.c);
+      if (t.nv.frac) {
+        // 割り切れない値は分数で（小数に丸めて書かない）。分子・横線・分母をたてに並べる
+        const ff = t.nv.fs, nb = f1(F.Y(0) + 5 + ff * 0.85), bar = f1(nb + ff * 0.28 + 1), db = f1(bar + ff * 0.98 + 1), hw = f1(t.nv.w / 2 - 1);
+        parts.push(`<text class="${t.cls} fr" x="${cx}" y="${nb}" text-anchor="middle" font-size="${ff}">${t.nv.n}</text><line class="frbar" x1="${f1(t.c - hw)}" y1="${bar}" x2="${f1(t.c + hw)}" y2="${bar}"/><text class="${t.cls} fr" x="${cx}" y="${db}" text-anchor="middle" font-size="${ff}">${t.nv.d}</text>`);
+      } else parts.push(`<text class="${t.cls}" x="${cx}" y="${F.Y(0) + fs + 4}" text-anchor="middle" font-size="${fs}">${t.nv.s}</text>`);
+    });
+    yItems.forEach(t => {
+      parts.push(`<line class="tick" x1="${F.X(0) - 4}" y1="${t.o}" x2="${F.X(0) + 4}" y2="${t.o}"/>`);
+      parts.push(`<text class="${t.cls}" x="${F.X(0) - 6}" y="${f1(t.c + fs * 0.35)}" text-anchor="end" font-size="${fs}">${numView(t.v, fs).s}</text>`);
     });
     // 関数の線（線の種類でも区別する。色だけに頼らない）
     (model.series || []).forEach((s, k) => {
@@ -355,5 +426,5 @@
   // 4択のグラフ（同じ描画部品を小さく使う）
   function choiceSvg(graph, idBase) { return graphSvg(graph, { compact: true, idBase }); }
 
-  window.LinappRenderer = { render, graphSvg, choiceSvg, polySvg, arrangeSvg, tableHtml, makeFrame, graphSpec, niceStep, textWidth };
+  window.LinappRenderer = { numView, render, graphSvg, choiceSvg, polySvg, arrangeSvg, tableHtml, makeFrame, graphSpec, niceStep, textWidth };
 })();

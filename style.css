@@ -106,12 +106,12 @@ math-field::part(menu-toggle){display:none}
 .vtable th{background:var(--primary-soft);font-weight:700}
 .fig-parts.n1 .vtable{font-size:clamp(1.25rem,2.6vh,1.6rem)}
 .fig-parts.n1 .vtable th,.fig-parts.n1 .vtable td{padding:10px 22px}
-.fig .grid{stroke:#e2e8f0;stroke-width:1}
 .fig .axis{stroke:#1f2937;stroke-width:1.6}
 .fig .arrow{fill:#1f2937}
 .fig .tick{stroke:#1f2937;stroke-width:1.2}
 .fig .tl{fill:#334155;font-family:Outfit,'BIZ UDPGothic',sans-serif}
 .fig .tl.strong{fill:#1e3a8a;font-weight:700}
+.fig .frbar{stroke:#334155;stroke-width:1.2}
 .fig .guide{stroke:#475569;stroke-width:1.4;stroke-dasharray:4 4;fill:none}
 .fig .fn{stroke:var(--primary);stroke-width:3;fill:none;stroke-linejoin:round;stroke-linecap:round}
 .fig .fn.dash{stroke:#b45309;stroke-dasharray:9 6}
