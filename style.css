@@ -143,7 +143,8 @@ math-field::part(menu-toggle){display:none}
 .choice.is-selected .choice-label{background:var(--primary);color:#fff;border-radius:8px;padding:0 6px}
 .choice.is-answer{border:3px solid var(--good);background:#f0faf4}
 .choice.is-wrong{border:3px solid var(--danger);background:#fff5f4}
-.choice-tag{position:absolute;right:6px;top:6px;z-index:1;font-size:.9rem;padding:0 6px;border-radius:8px;background:#fff;border:1.5px solid currentColor}
+/* ○×の札は、グラフにかからない左の帯（ア〜エの記号の下）に、たて書きで置く（軸の名前・線を隠さない） */
+.choice-tag{position:absolute;left:5px;bottom:6px;z-index:1;writing-mode:vertical-rl;text-orientation:upright;letter-spacing:-.05em;font-size:.82rem;line-height:1;padding:5px 2px;border-radius:8px;background:#fff;border:1.5px solid currentColor;white-space:nowrap}
 .choice-tag.good{color:var(--good)}.choice-tag.bad{color:var(--danger)}
 .choice:disabled{opacity:1;cursor:default}
 .chosen{flex:1;font-weight:700;color:var(--primary-deep)}
@@ -204,7 +205,10 @@ html.vk-open .support-card{margin-bottom:0}
   .problem.work-layout{grid-template-columns:1fr;overflow:visible}
   .question-card{overflow:visible}.figure-wrap{flex:none;aspect-ratio:16/9;height:auto}
   .support-card{min-height:210px;margin-bottom:0}.progress{margin:0}
-  .answer-row{flex-wrap:wrap}.answer-row .input-wrap{flex:1 1 220px}
+  /* 入力欄は縮めてよい（最小 140px）。前の文字・入力欄・単位を1行に残し、決定だけが入りきらなければ次の行へ */
+  .answer-row{flex-wrap:wrap}.answer-row .input-wrap{flex:1 1 140px;min-width:0}
+  .answer-row .unit{min-width:0;white-space:nowrap}
+  .interval-row .input-wrap{flex:1 1 90px}
   /* 幅の狭い画面では、手書きの道具を画面の下の流れに置く（入力欄・決定・ヒントに重ねない） */
   #handwriting-fixed-mount{position:static;display:flex;justify-content:flex-end;padding:0 12px 16px}
   .screen{padding-bottom:16px}
@@ -234,6 +238,15 @@ html.vk-open .support-card{margin-bottom:0}
   .has-choices .fig-part svg{height:auto;max-height:240px}
   .has-choices .vtable,.has-choices .fig-parts.n1 .vtable{font-size:.9rem}
   .has-choices .vtable th,.has-choices .vtable td,.has-choices .fig-parts.n1 .vtable th,.has-choices .fig-parts.n1 .vtable td{padding:4px 6px;min-width:0}
-  .choices{height:auto;grid-template-rows:none;padding:0 6px 6px;max-width:520px;margin:0 auto}
-  .choice{aspect-ratio:8/7;height:auto}
+  .choices{height:auto;grid-template-rows:none;padding:0 6px 6px;max-width:440px;margin:0 auto}
+  .choice{aspect-ratio:1/1;height:auto}
+  /* グラフだけの図：スマホ用のたて長めのグラフ（360×300）を、枠の幅いっぱいに大きく出す */
+  .figure-wrap:not(.has-choices):has(.fig-parts.n1 svg.graph){aspect-ratio:auto;height:auto}
+  .fig-parts.n1:has(svg.graph),.fig-parts.n1 .fig-part:has(svg.graph){height:auto}
+  .fig-parts.n1 .fig-part svg.graph{height:auto;max-height:300px}
+  /* 長方形・台形の図：viewBox を中身ぴったりにしてあるので、高さを抑えて 4択を上へ */
+  .figure-wrap:not(.has-choices):has(.fig-parts.n1 svg.shape){aspect-ratio:auto;height:auto}
+  .fig-parts.n1:has(svg.shape),.fig-parts.n1 .fig-part:has(svg.shape){height:auto}
+  .fig-parts.n1 .fig-part svg.shape{height:auto;max-height:260px}
+  .has-choices .fig-parts .fig-part svg.shape{max-height:170px}
 }

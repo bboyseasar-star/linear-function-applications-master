@@ -77,19 +77,22 @@
 
   /* ---------- グラフ（座標平面） ----------
    * model: { kind:'graph', xLabel, yLabel, xUnit, yUnit, xMax, yMax, yMin?, series:[{pts:[[x,y],...], label?, style?}], marks:[{x,y,showX,showY,strong?,hide?}]（示す値だけ。方眼・数のない目もりは描かない）, title, desc }
-   * opts: { compact, idBase } */
+   * opts: { compact, narrow, idBase }
+   *   narrow：スマホ幅（700px 以下）用。枠を小さめ・たて長にして、画面での文字を大きくする（PC 幅では使わない） */
   function graphSvg(model, opts) {
     opts = opts || {};
     const compact = !!opts.compact;
     const spec = graphSpec({ xMax: model.xMax, yMax: model.yMax, yMin: model.yMin, xStep: model.xStep, yStep: model.yStep, compact });
-    const W = compact ? 240 : 560, H = compact ? 210 : 330;
-    const fs = compact ? 17 : 14; // 4択の小さいグラフでも、画面上で 12px 以上
+    const narrow = !!opts.narrow;
+    // スマホ幅では、4択のグラフは 180×220（ボタンの中で約 0.65 倍）、1つのグラフは 360×300（約 0.9 倍）にして、文字を 12px 以上に見せる
+    const W = compact ? (narrow ? 180 : 240) : (narrow ? 360 : 560), H = compact ? (narrow ? 220 : 210) : (narrow ? 300 : 330);
+    const fs = compact ? (narrow ? 19 : 17) : (narrow ? 15 : 14); // 4択の小さいグラフでも、画面上で 12px 以上
     const yTickTexts = [];
     for (let v = spec.yMin; v <= spec.yMax + 1e-9; v += spec.yStep) yTickTexts.push(String(v));
     const leftPad = Math.max(...yTickTexts.map(t => t.length)) * fs * 0.62 + 14;
     // 軸の名前はグラフの外（x は目もりの数の下の段、y は上端の外）に置くので、下と上をあける
     // x の軸の名前の基線：目もりの数の下はし（基線 fs+4 ＋ 下がり 0.25fs）から XLB_GAP あけ、名前の上がり（0.95(fs+1)）ぶん下げる
-    const XLB_GAP = compact ? 14 : 8; // 画面で 6px 以上あくように（4択の小さいグラフは 0.5 倍ほどに縮んで表示されることがあるので広め）
+    const XLB_GAP = compact ? (narrow ? 10 : 14) : 8; // 画面で 6px 以上あくように（4択の小さいグラフは 0.5 倍ほどに縮んで表示されることがあるので広め）
     // x 軸の下に分数（たて2段）を書く図は、その高さぶん軸の名前を下げる。4択では4つの図で同じにする（model.fracRoom）ので、目もりの大きさはそろう
     const fracRoom = !!model.fracRoom || (model.marks || []).some(m => !m.hide && m.showX && m.y >= 0 && numView(m.x, fs).frac);
     const xlbOff = (fracRoom ? FRAC_DROP(fs) : fs + 4 + 0.25 * fs) + XLB_GAP + 0.95 * (fs + 1);
@@ -176,8 +179,8 @@
     return wrapSvg(W, H, id, model.title, model.desc, parts.join(''), 'graph');
   }
 
-  function wrapSvg(W, H, id, title, desc, body, cls) {
-    return `<svg class="fig ${cls || ''}" viewBox="0 0 ${W} ${H}" role="img" aria-labelledby="${id}-t ${id}-d" font-family="${FONT}" preserveAspectRatio="xMidYMid meet"><title id="${id}-t">${esc(title || '図')}</title><desc id="${id}-d">${esc(desc || '')}</desc>${body}</svg>`;
+  function wrapSvg(W, H, id, title, desc, body, cls, vb) {
+    return `<svg class="fig ${cls || ''}" viewBox="${vb ? vb.join(' ') : `0 0 ${W} ${H}`}" role="img" aria-labelledby="${id}-t ${id}-d" font-family="${FONT}" preserveAspectRatio="xMidYMid meet"><title id="${id}-t">${esc(title || '図')}</title><desc id="${id}-d">${esc(desc || '')}</desc>${body}</svg>`;
   }
 
   /* ---------- 文字の大きさの見積もり（重なりの判定用） ---------- */
@@ -191,8 +194,10 @@
   function polySvg(model, opts) {
     const id = esc((opts && opts.idBase) || 'p');
     const compact = !!(opts && opts.compact);
-    const W = compact ? 300 : 520, H = compact ? 300 : 300, pad = compact ? 34 : 46;
-    const fsV = compact ? 26 : 19, fsS = compact ? 22 : 16, fsR = 14;
+    // narrow：スマホ幅。枠を細めにして文字を大きく見せ、最後に viewBox を中身ぴったりにつめる（上下の余白で 4択が下へ押されないように）
+    const narrow = !!(opts && opts.narrow);
+    const W = compact ? 300 : (narrow ? 340 : 520), H = compact ? 300 : 300, pad = compact ? 34 : (narrow ? 36 : 46);
+    const fsV = compact ? (narrow ? 22 : 26) : (narrow ? 22 : 19), fsS = compact ? (narrow ? 19 : 22) : (narrow ? 18 : 16), fsR = narrow ? 16 : 14;
     const route = !compact && model.route ? `P の動き：${model.route}` : '';
     const padTop = pad + (route ? 30 : 0);
     // 図形の座標（cm）を画面へ。縦横の比は保つ
@@ -201,7 +206,8 @@
     // 左右の余白：たての辺の長さの札が入る幅を確保する
     const padX = Math.max(pad, ...(model.sides || []).map(sd => textWidth(sd.text, fsS) + 14));
     const s = Math.min((W - 2 * padX) / (maxX - minX), (H - padTop - pad) / (maxY - minY));
-    const ox = (W - (maxX - minX) * s) / 2, oy = padTop + (H - padTop - pad - (maxY - minY) * s) / 2;
+    // スマホ幅では上に寄せる（あとで viewBox を中身につめるので、「Pの動き」と図形の間をあけない）
+    const ox = (W - (maxX - minX) * s) / 2, oy = padTop + (narrow ? 0 : (H - padTop - pad - (maxY - minY) * s) / 2);
     const P = p => ({ x: f1(ox + (p.x - minX) * s), y: f1(oy + (maxY - p.y) * s) });
     const byName = {};
     model.points.forEach(p => { byName[p.name] = P(p); });
@@ -270,7 +276,15 @@
     });
     if (pLabel) parts.push(pLabel);
     if (route) parts.push(`<text class="lb route" x="8" y="20" text-anchor="start" font-size="${fsR}">${esc(route)}</text>`);
-    return wrapSvg(W, H, id, model.title, model.desc, parts.join(''), 'shape' + (compact ? ' compact' : ''));
+    const cls = 'shape' + (compact ? ' compact' : '') + (narrow ? ' narrow' : '');
+    if (!narrow) return wrapSvg(W, H, id, model.title, model.desc, parts.join(''), cls);
+    // 中身（図形の頂点・P・文字の箱）の外わく＋余白を viewBox にする
+    const ex = vs.concat(model.extra && model.extra.P ? [P(model.extra.P)] : []);
+    let x0 = Math.min(...ex.map(q => q.x)) - 6, x1 = Math.max(...ex.map(q => q.x)) + 6, y0 = Math.min(...ex.map(q => q.y)) - 6, y1 = Math.max(...ex.map(q => q.y)) + 6;
+    placed.forEach(b => { x0 = Math.min(x0, b.x0); x1 = Math.max(x1, b.x1); y0 = Math.min(y0, b.y0); y1 = Math.max(y1, b.y1); });
+    const m = 8;
+    x0 = Math.max(0, x0 - m); y0 = Math.max(0, y0 - m); x1 = Math.min(W, x1 + m); y1 = Math.min(H, y1 + m);
+    return wrapSvg(W, H, id, model.title, model.desc, parts.join(''), cls, [f1(x0), f1(y0), f1(x1 - x0), f1(y1 - y0)]);
   }
 
   /* ---------- 配置（机・紙テープ・碁石・タイル） ----------
@@ -413,18 +427,18 @@
   // diagram: { parts:[ {kind:'table'|'graph'|'poly'|'arrange', ...} ] }
   function render(diagram, idBase, opts) {
     if (!diagram || !diagram.parts || !diagram.parts.length) return '';
-    const compact = !!(opts && opts.compact);
+    const compact = !!(opts && opts.compact), narrow = !!(opts && opts.narrow);
     return `<div class="fig-parts n${diagram.parts.length}">` + diagram.parts.map((part, i) => {
       const ib = `${idBase || 'f'}-${i}`;
       if (part.kind === 'table') return `<div class="fig-part table-part">${tableHtml(part)}</div>`;
-      if (part.kind === 'graph') return `<div class="fig-part">${graphSvg(part, { idBase: ib })}</div>`;
-      if (part.kind === 'poly') return `<div class="fig-part">${polySvg(part, { idBase: ib, compact })}</div>`;
+      if (part.kind === 'graph') return `<div class="fig-part">${graphSvg(part, { idBase: ib, narrow })}</div>`;
+      if (part.kind === 'poly') return `<div class="fig-part">${polySvg(part, { idBase: ib, compact, narrow })}</div>`;
       if (part.kind === 'arrange') return `<div class="fig-part">${arrangeSvg(part, { idBase: ib })}</div>`;
       return '';
     }).join('') + '</div>';
   }
   // 4択のグラフ（同じ描画部品を小さく使う）
-  function choiceSvg(graph, idBase) { return graphSvg(graph, { compact: true, idBase }); }
+  function choiceSvg(graph, idBase, opts) { return graphSvg(graph, { compact: true, narrow: !!(opts && opts.narrow), idBase }); }
 
   window.LinappRenderer = { numView, render, graphSvg, choiceSvg, polySvg, arrangeSvg, tableHtml, makeFrame, graphSpec, niceStep, textWidth };
 })();

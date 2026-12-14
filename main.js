@@ -173,16 +173,53 @@
     if (k === 'linearExpression') return '※ 半角で、y= から書こう（例：y=3x+5）。';
     return '※ 半角の数字で入力。単位は書かなくてよい。';
   }
-  function choicesHtml(q) {
-    return `<div class="choices" role="group" aria-label="グラフの選択肢">${q.ans.options.map(o => `<button type="button" class="choice" data-choice="${o.label}" aria-pressed="false"><span class="choice-label">${o.label}</span>${R.choiceSvg(o.graph, `c${state.i}-${o.label}`)}</button>`).join('')}</div>`;
+  // スマホ幅（700px 以下。style.css の @media (max-width:700px) と同じ境目）では、図を文字の大きい形で描く
+  const NARROW_MQ = window.matchMedia ? window.matchMedia('(max-width:700px)') : null;
+  const isNarrow = () => !!(NARROW_MQ && NARROW_MQ.matches);
+  function choicesHtml(q, narrow) {
+    return `<div class="choices" role="group" aria-label="グラフの選択肢">${q.ans.options.map(o => `<button type="button" class="choice" data-choice="${o.label}" aria-pressed="false"><span class="choice-label">${o.label}</span>${R.choiceSvg(o.graph, `c${state.i}-${o.label}`, { narrow })}</button>`).join('')}</div>`;
   }
+  // 画面の幅が境目をまたいだら（回転・ウィンドウの大きさの変更）、図だけを描き直す。入力・選んだもの・○×の札はそのまま
+  function refreshFigures() {
+    if (!state || state.screen !== 'QUESTION') return;
+    const q = state.qs[state.i];
+    if (!q) return;
+    const narrow = isNarrow();
+    if (narrow === state.figNarrow) return; // 境目をまたいでいなければ何もしない
+    state.figNarrow = narrow;
+    const isChoice = q.ans.kind === 'choice';
+    const parts = document.querySelector('.figure-wrap > .fig-parts');
+    if (parts && q.diagram) {
+      const tmp = document.createElement('div');
+      tmp.innerHTML = Q.figureHtml(q, `fig${state.i}`, isChoice ? { compact: true, narrow } : { narrow });
+      const fresh = tmp.firstElementChild;
+      if (fresh) { parts.replaceWith(fresh); typeset(fresh); } // 表の見出しの数式（x・y）を整える
+    }
+    if (isChoice) {
+      document.querySelectorAll('.choice[data-choice]').forEach(b => {
+        const o = q.ans.options.find(x => x.label === b.dataset.choice), old = b.querySelector('svg');
+        if (!o || !old) return;
+        const tmp = document.createElement('div');
+        tmp.innerHTML = R.choiceSvg(o.graph, `c${state.i}-${o.label}`, { narrow });
+        if (tmp.firstElementChild) old.replaceWith(tmp.firstElementChild);
+      });
+    }
+  }
+  // matchMedia の change が届かない環境もあるので、resize でも確かめる（またいだときだけ描き直す）
+  if (NARROW_MQ) {
+    if (NARROW_MQ.addEventListener) NARROW_MQ.addEventListener('change', refreshFigures);
+    else if (NARROW_MQ.addListener) NARROW_MQ.addListener(refreshFigures);
+  }
+  window.addEventListener('resize', refreshFigures);
 
   function renderQuestion() {
     const q = state.qs[state.i], total = state.qs.length;
     const score = state.answers.filter(a => a.ok).length;
     state.choice = '';
     const isChoice = q.ans.kind === 'choice';
-    const fig = isChoice ? (q.diagram ? Q.figureHtml(q, `fig${state.i}`, { compact: true }) : '') + choicesHtml(q) : Q.figureHtml(q, `fig${state.i}`);
+    const narrow = isNarrow();
+    state.figNarrow = narrow;
+    const fig = isChoice ? (q.diagram ? Q.figureHtml(q, `fig${state.i}`, { compact: true, narrow }) : '') + choicesHtml(q, narrow) : Q.figureHtml(q, `fig${state.i}`, { narrow });
     app.innerHTML = `<section class="screen"><header class="top"><button class="ghost" id="quit">ホームへ</button><b>${state.mode === 'review' ? '復習 ' : ''}Q ${state.i + 1} / ${total}</b><b class="now-score">得点 ${score}</b></header><div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${state.i}"><i style="width:${state.i / total * 100}%"></i></div>`
       + `<div class="problem work-layout"><article class="question-card"><div class="prompt">${keepPunct(q.prompt)}</div><div class="figure-wrap${isChoice ? ' has-choices' : ''}${fig ? '' : ' empty'}">${fig}</div>`
       + answerRowHtml(q)
